@@ -41,7 +41,7 @@ public final class QuestNetwork
 
     public static void register(RegisterPayloadHandlersEvent event)
     {
-        var registrar = event.registrar("9");
+        var registrar = event.registrar("10");
         registrar.playToClient(TeamStatePayload.TYPE, TeamStatePayload.STREAM_CODEC,
             (payload, context) -> teamReceiver.accept(payload));
         registrar.playToServer(TeamActionPayload.TYPE, TeamActionPayload.STREAM_CODEC, (payload, context) ->

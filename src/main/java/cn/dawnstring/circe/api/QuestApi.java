@@ -40,6 +40,18 @@ public final class QuestApi
         return definitions(player.server).stream().map(definition -> snapshot(player, definition)).toList();
     }
 
+    public static boolean isChapterCompleted(ServerPlayer player, String chapterId)
+    {
+        requireServerThread(player.server);
+        return cn.dawnstring.circe.quest.ChapterProgress.isCompleted(player, chapterId);
+    }
+
+    public static boolean isItemUnlocked(ServerPlayer player, net.minecraft.world.item.ItemStack stack)
+    {
+        requireServerThread(player.server);
+        return !cn.dawnstring.circe.quest.ItemUnlockService.isLocked(player, stack);
+    }
+
     public record TeamInfo(java.util.UUID id, String name, java.util.UUID owner, java.util.Map<java.util.UUID, String> members)
     {
         public TeamInfo

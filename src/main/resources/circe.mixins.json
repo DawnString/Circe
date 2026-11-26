@@ -1,8 +1,10 @@
 {
   "required": true,
   "package": "cn.dawnstring.circe.mixin",
+  "plugin": "cn.dawnstring.circe.mixin.CirceMixinPlugin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": [],
+  "mixins": ["AbstractContainerMenuMixin", "InventoryMixin"],
+  "client": ["client.ItemStackNameMixin", "client.GuiGraphicsMixin"],
   "injectors": {
     "defaultRequire": 1
   },

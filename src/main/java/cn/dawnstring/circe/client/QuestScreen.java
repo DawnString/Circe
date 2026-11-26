@@ -290,7 +290,9 @@ public class QuestScreen extends Screen
             int textWidth = graphLeft() - textX - 8;
             graphics.drawString(font, QuestTheme.fit(font, Component.translatable(ClientQuestState.chapter(chapter).title()), textWidth),
                 textX, y + 5, isSelected ? QuestTheme.text() : QuestTheme.muted(), false);
-            graphics.drawString(font, completed + "/" + quests.size(), textX, y + 18, QuestTheme.muted(), false);
+            boolean chapterCompleted = ClientQuestState.isChapterCompleted(chapter);
+            graphics.drawString(font, (chapterCompleted ? "✓ " : "") + completed + "/" + quests.size(), textX, y + 18,
+                chapterCompleted ? QuestTheme.gold() : QuestTheme.muted(), false);
             if (QuestTheme.style() != QuestTheme.Style.CLASSIC)
             {
                 int progressLeft = textX + 34;
@@ -712,6 +714,7 @@ public class QuestScreen extends Screen
             && mouseY >= panelTop && mouseY < panelTop + HEADER_HEIGHT)
         {
             actions.add(new QuestGraphContextMenu.Action(Component.translatable("circe.editor.book_title"), () -> minecraft.setScreen(new QuestTitleEditorScreen(this))));
+            actions.add(new QuestGraphContextMenu.Action(Component.translatable("circe.unlock.editor"), () -> minecraft.setScreen(new QuestItemUnlockEditorScreen(this))));
         }
         contextMenu.open((int) mouseX, (int) mouseY, panelLeft + 2, panelTop + 3,
             panelLeft + panelWidth - 2, panelTop + panelHeight - 2, actions);

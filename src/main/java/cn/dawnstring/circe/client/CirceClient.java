@@ -26,6 +26,8 @@ public class CirceClient
     {
         QuestHudPosition.load();
         QuestUiSettings.load();
+        cn.dawnstring.circe.quest.ItemUnlockService.installClientQuery(ClientItemUnlocks::isLocked);
+        NeoForge.EVENT_BUS.register(ClientItemUnlocks.class);
         QuestNetwork.installClientReceivers(ClientQuestState::receiveCatalog,
             ClientQuestState::receiveProgress, ClientQuestState::receiveEditResult);
         QuestNetwork.installTeamReceiver(ClientQuestTeams::receive);
@@ -58,6 +60,17 @@ public class CirceClient
     private static void clientTick(ClientTickEvent.Post event)
     {
         Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null)
+        {
+            if (net.neoforged.fml.ModList.get().isLoaded("jei"))
+            {
+                cn.dawnstring.circe.compat.CirceJeiPlugin.refresh();
+            }
+            if (net.neoforged.fml.ModList.get().isLoaded("emi"))
+            {
+                cn.dawnstring.circe.compat.CirceEmiPlugin.refresh();
+            }
+        }
         while (OPEN_QUESTS.consumeClick())
         {
             if (minecraft.player != null && minecraft.screen == null)

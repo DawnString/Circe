@@ -16,6 +16,75 @@ public class QuestEvents
 {
     private int externalCheckTicks;
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void beforePlayerTick(PlayerTickEvent.Pre event)
+    {
+        if (event.getEntity() instanceof ServerPlayer player)
+        {
+            ItemUnlockService.quarantine(player);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void pickup(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Pre event)
+    {
+        if (event.getPlayer() instanceof ServerPlayer player && ItemUnlockService.isLocked(player, event.getItemEntity().getItem()))
+        {
+            event.setCanPickup(net.neoforged.neoforge.common.util.TriState.FALSE);
+            ItemUnlockService.notifyLocked(player);
+        }
+    }
+
+    private void blockInteraction(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent event,
+        net.neoforged.bus.api.ICancellableEvent cancellable)
+    {
+        if (event.getEntity() instanceof ServerPlayer player && ItemUnlockService.isLocked(player, event.getItemStack()))
+        {
+            cancellable.setCanceled(true);
+            ItemUnlockService.notifyLocked(player);
+        }
+    }
+
+    @SubscribeEvent
+    public void rightClickItem(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickItem event)
+    {
+        blockInteraction(event, event);
+    }
+
+    @SubscribeEvent
+    public void rightClickBlock(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event)
+    {
+        blockInteraction(event, event);
+    }
+
+    @SubscribeEvent
+    public void interactEntity(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event)
+    {
+        blockInteraction(event, event);
+    }
+
+    @SubscribeEvent
+    public void interactEntitySpecific(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteractSpecific event)
+    {
+        blockInteraction(event, event);
+    }
+
+    @SubscribeEvent
+    public void leftClickBlock(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.LeftClickBlock event)
+    {
+        blockInteraction(event, event);
+    }
+
+    @SubscribeEvent
+    public void attack(net.neoforged.neoforge.event.entity.player.AttackEntityEvent event)
+    {
+        if (event.getEntity() instanceof ServerPlayer player && ItemUnlockService.isLocked(player, player.getMainHandItem()))
+        {
+            event.setCanceled(true);
+            ItemUnlockService.notifyLocked(player);
+        }
+    }
+
     @SubscribeEvent
     public void serverTick(ServerTickEvent.Post event)
     {
@@ -48,7 +117,9 @@ public class QuestEvents
     {
         if (event.getEntity() instanceof ServerPlayer player && player.tickCount % 10 == 0)
         {
+            ItemUnlockService.quarantine(player);
             QuestService.tick(player);
+            ItemUnlockSavedData.get(player.server).reclaim(player);
         }
     }
 

@@ -98,6 +98,28 @@ public abstract class QuestLifecycleEvent extends Event
         }
     }
 
+    public static final class ChapterCompleted extends QuestLifecycleEvent
+    {
+        private final ServerPlayer player;
+        private final cn.dawnstring.circe.quest.ChapterDefinition chapter;
+
+        public ChapterCompleted(ServerPlayer player, cn.dawnstring.circe.quest.ChapterDefinition chapter)
+        {
+            this.player = player;
+            this.chapter = chapter;
+        }
+
+        public ServerPlayer player()
+        {
+            return player;
+        }
+
+        public cn.dawnstring.circe.quest.ChapterDefinition chapter()
+        {
+            return chapter;
+        }
+    }
+
     public static final class RewardClaimed extends PlayerEvent
     {
         public RewardClaimed(ServerPlayer player, QuestDefinition definition, QuestState state)

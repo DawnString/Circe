@@ -27,6 +27,7 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
 {
     public static final int MAX_CATALOG_CHARACTERS = 262_144;
     private Map<ResourceLocation, QuestDefinition> definitions = Map.of();
+    private List<QuestDefinition> sortedDefinitions = List.of();
     private String serialized = "{}";
     private Map<ResourceLocation, QuestDefinition> baseDefinitions = Map.of();
     private JsonObject book;
@@ -124,7 +125,7 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
 
     public List<QuestDefinition> all()
     {
-        return sorted(definitions);
+        return sortedDefinitions;
     }
 
     public String serialized()
@@ -147,12 +148,29 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
         return book == null ? new JsonObject() : book.getAsJsonObject("chapters").deepCopy();
     }
 
+    public JsonObject itemUnlocksJson()
+    {
+        return book == null ? new JsonObject() : book.getAsJsonObject("item_unlocks").deepCopy();
+    }
+
+    private List<ItemUnlockRule> itemUnlocks = List.of();
+
+    public List<ItemUnlockRule> itemUnlocks()
+    {
+        return itemUnlocks;
+    }
+
     private static boolean migrateChapters(JsonObject book, Map<ResourceLocation, QuestDefinition> defaults)
     {
         boolean hasChanges = !book.has("chapters");
         if (hasChanges)
         {
             book.add("chapters", new JsonObject());
+        }
+        if (!book.has("item_unlocks"))
+        {
+            book.add("item_unlocks", new JsonObject());
+            hasChanges = true;
         }
         JsonObject chapters = book.getAsJsonObject("chapters");
         Map<ResourceLocation, QuestDefinition> merged = new LinkedHashMap<>(defaults);
@@ -193,6 +211,9 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
         JsonArray deleted = candidateBook.getAsJsonArray("deleted");
         switch (payload.operation())
         {
+            case "unlock_save" -> candidateBook.getAsJsonObject("item_unlocks").add(payload.questId(),
+                JsonParser.parseString(payload.json()).getAsJsonObject());
+            case "unlock_delete" -> candidateBook.getAsJsonObject("item_unlocks").remove(payload.questId());
             case "chapter_save" ->
             {
                 if (!candidateBook.getAsJsonObject("chapters").has(payload.questId()))
@@ -376,11 +397,76 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
             definition.rewards().forEach(reward -> reward.type().handler().validate(reward, lookup));
         }
         validateGraph(candidate);
-        if (serialize(candidate).length() + chapters.toString().length() > MAX_CATALOG_CHARACTERS - 2048)
+        validateItemUnlocks(book, candidate);
+        if (serialize(candidate).length() + chapters.toString().length() + book.getAsJsonObject("item_unlocks").toString().length()
+            > MAX_CATALOG_CHARACTERS - 2048)
         {
             throw new IllegalArgumentException("circe.validation.book_size");
         }
         return candidate;
+    }
+
+    private static void validateItemUnlocks(JsonObject book, Map<ResourceLocation, QuestDefinition> definitions)
+    {
+        JsonObject entries = GsonHelper.getAsJsonObject(book, "item_unlocks");
+        if (entries.size() > 128)
+        {
+            throw new IllegalArgumentException("circe.validation.unlock_limit");
+        }
+        Map<ResourceLocation, QuestDefinition> dependencies = new LinkedHashMap<>(definitions);
+        for (var entry : entries.entrySet())
+        {
+            ItemUnlockRule rule = ItemUnlockRule.parse(entry.getKey(), entry.getValue().getAsJsonObject());
+            Set<ResourceLocation> required = new HashSet<>(rule.tasks());
+            if (!definitions.keySet().containsAll(required)
+                || rule.chapters().stream().anyMatch(chapter -> !book.getAsJsonObject("chapters").has(chapter)))
+            {
+                throw new IllegalArgumentException("circe.validation.unlock_reference");
+            }
+            for (String chapter : rule.chapters())
+            {
+                var chapterTasks = definitions.values().stream().filter(task -> task.chapter().equals(chapter)).toList();
+                if (chapterTasks.isEmpty())
+                {
+                    throw new IllegalArgumentException("circe.validation.unlock_empty_chapter");
+                }
+                chapterTasks.forEach(task -> required.add(task.id()));
+            }
+            for (String item : rule.items())
+            {
+                if (!item.startsWith("#") && (!BuiltInRegistries.ITEM.containsKey(ResourceLocation.parse(item))
+                    || item.equals("minecraft:air")))
+                {
+                    throw new IllegalArgumentException("circe.validation.unlock_item");
+                }
+            }
+            for (QuestDefinition task : definitions.values())
+            {
+                boolean needsLockedItem = task.objectives().stream().anyMatch(objective ->
+                    (objective.type().targetKind() == ObjectiveType.TargetKind.ITEM
+                        || objective.type() == ObjectiveType.STATISTIC && Set.of("minecraft:picked_up", "minecraft:crafted",
+                            "minecraft:used", "minecraft:dropped", "minecraft:broken").contains(objective.statisticType().toString()))
+                        && rule.matches(new net.minecraft.world.item.ItemStack(BuiltInRegistries.ITEM.get(objective.target()))));
+                if (needsLockedItem)
+                {
+                    QuestDefinition previous = dependencies.get(task.id());
+                    Set<ResourceLocation> prerequisites = new HashSet<>(previous.prerequisites());
+                    prerequisites.addAll(required);
+                    // 此图只用于检测，不改变任务定义，也不受任务编辑器的前置数量限制。
+                    dependencies.put(task.id(), new QuestDefinition(previous.id(), previous.revision(), previous.chapter(),
+                        previous.order(), previous.title(), previous.description(), previous.image(), List.copyOf(prerequisites),
+                        previous.objectives(), previous.rewards()));
+                }
+            }
+        }
+        try
+        {
+            validateGraph(dependencies);
+        }
+        catch (IllegalArgumentException exception)
+        {
+            throw new IllegalArgumentException("circe.validation.unlock_cycle", exception);
+        }
     }
 
     private static boolean sameObjectives(List<QuestDefinition.Objective> first, List<QuestDefinition.Objective> second)
@@ -411,7 +497,10 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
     {
         List<QuestDefinition> previous = all();
         this.book = book;
+        itemUnlocks = book.getAsJsonObject("item_unlocks").entrySet().stream()
+            .map(entry -> ItemUnlockRule.parse(entry.getKey(), entry.getValue().getAsJsonObject())).toList();
         definitions = Map.copyOf(candidate);
+        sortedDefinitions = sorted(candidate);
         serialized = serialize(candidate);
         cn.dawnstring.circe.api.event.QuestLifecycleEvent.publish(
             new cn.dawnstring.circe.api.event.QuestLifecycleEvent.CatalogReloaded(previous, all(), revision(), reason));

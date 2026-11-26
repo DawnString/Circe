@@ -56,6 +56,7 @@ public final class QuestService
         catalog.addProperty("canEdit", canEdit(player));
         catalog.addProperty("revision", CATALOG.revision());
         catalog.add("chapters", CATALOG.chaptersJson());
+        catalog.add("item_unlocks", CATALOG.itemUnlocksJson());
         QuestSavedData saved = QuestSavedData.get(player.server);
         ResourceLocation tracked = saved.tracked(player.getUUID());
         if (tracked != null && CATALOG.get(tracked) == null)
@@ -167,6 +168,7 @@ public final class QuestService
             }
         }
         while (hasNewCompletion);
+        ItemUnlockSavedData.get(player.server).updateChapters(player);
     }
 
     private static boolean pollObjective(ServerPlayer player, QuestDefinition definition,
@@ -334,6 +336,11 @@ public final class QuestService
             player.displayClientMessage(Component.translatable("circe.error.reward_invalid"), false);
             return false;
         }
+        if (rewards.stream().anyMatch(stack -> ItemUnlockService.isLocked(player, stack)))
+        {
+            ItemUnlockService.notifyLocked(player);
+            return false;
+        }
         if (!canFitRewards(player, rewards))
         {
             player.displayClientMessage(Component.translatable("circe.message.inventory_full"), true);
@@ -378,6 +385,7 @@ public final class QuestService
     {
         return carriedStacks(player).stream()
             .filter(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(itemId))
+            .filter(stack -> !ItemUnlockService.isLocked(player, stack))
             .mapToInt(ItemStack::getCount).sum();
     }
 

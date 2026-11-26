@@ -77,6 +77,14 @@ public class QuestSavedData extends SavedData
             ? new QuestProgress(definition.revision()) : QuestProgress.load(progress.save());
     }
 
+    public boolean isCompletedFor(ServerPlayer player, QuestDefinition definition)
+    {
+        var team = definition.isTeamShared() ? QuestTeamSavedData.get(player.server).team(player.getUUID()) : null;
+        var quests = team == null ? players.get(player.getUUID()) : teams.get(team.id());
+        QuestProgress progress = quests == null ? null : quests.get(definition.id());
+        return progress != null && progress.revision() == definition.revision() && progress.isCompleted();
+    }
+
     public boolean isClaimed(ServerPlayer player, QuestDefinition definition)
     {
         QuestProgress progress = peekFor(player, definition);

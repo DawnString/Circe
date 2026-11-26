@@ -20,6 +20,7 @@ public final class ClientQuestState
     private static final Map<ResourceLocation, QuestProgress> PROGRESS = new HashMap<>();
     private static final Map<ResourceLocation, Boolean> UNLOCKED = new HashMap<>();
     private static final Map<String, ChapterDefinition> CHAPTERS = new LinkedHashMap<>();
+    private static List<cn.dawnstring.circe.quest.ItemUnlockRule> itemUnlocks = List.of();
     private static ResourceLocation trackedQuest;
     private static long lastProgressChange;
     private static String bookTitle = "circe.screen.title";
@@ -35,6 +36,8 @@ public final class ClientQuestState
     public static void receiveCatalog(CatalogPayload payload)
     {
         var catalog = JsonParser.parseString(payload.json()).getAsJsonObject();
+        var rules = catalog.getAsJsonObject("item_unlocks").entrySet().stream()
+            .map(entry -> cn.dawnstring.circe.quest.ItemUnlockRule.parse(entry.getKey(), entry.getValue().getAsJsonObject())).toList();
         Map<ResourceLocation, QuestDefinition> definitions = new LinkedHashMap<>();
         Map<String, ChapterDefinition> chapters = new LinkedHashMap<>();
         Map<ResourceLocation, QuestProgress> progress = new HashMap<>();
@@ -61,6 +64,7 @@ public final class ClientQuestState
         DEFINITIONS.putAll(definitions);
         CHAPTERS.clear();
         CHAPTERS.putAll(chapters);
+        itemUnlocks = rules;
         PROGRESS.clear();
         PROGRESS.putAll(progress);
         UNLOCKED.clear();
@@ -69,6 +73,7 @@ public final class ClientQuestState
         canEdit = hasEditPermission;
         bookRevision = revision;
         trackedQuest = trackedId != null && definitions.containsKey(trackedId) ? trackedId : null;
+        ClientItemUnlocks.invalidate();
     }
 
     public static void receiveProgress(ProgressPayload payload)
@@ -91,6 +96,24 @@ public final class ClientQuestState
         }
         PROGRESS.put(payload.questId(), current);
         UNLOCKED.put(payload.questId(), payload.progress().getBoolean("unlocked"));
+        if (previous == null || previous.isCompleted() != current.isCompleted())
+        {
+            ClientItemUnlocks.invalidate();
+        }
+    }
+
+    public static List<cn.dawnstring.circe.quest.ItemUnlockRule> itemUnlocks()
+    {
+        return itemUnlocks;
+    }
+
+    public static boolean isChapterCompleted(String chapter)
+    {
+        return cn.dawnstring.circe.quest.ChapterProgress.isCompleted(chapter, DEFINITIONS.values(), id ->
+        {
+            QuestDefinition task = DEFINITIONS.get(id);
+            return task != null && progress(task).isCompleted();
+        });
     }
 
     public static List<QuestDefinition> definitions()
@@ -173,6 +196,8 @@ public final class ClientQuestState
         PROGRESS.clear();
         UNLOCKED.clear();
         CHAPTERS.clear();
+        itemUnlocks = List.of();
+        ClientItemUnlocks.invalidate();
         trackedQuest = null;
         lastProgressChange = 0;
         bookTitle = "circe.screen.title";

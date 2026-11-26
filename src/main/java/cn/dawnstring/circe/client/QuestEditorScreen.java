@@ -113,6 +113,8 @@ public final class QuestEditorScreen extends QuestEditingScreen
         }
         if (!isGraphEditor)
         {
+            button(frameLeft + frameWidth - 234, frameTop + 7, 68, QuestTranslations.text("circe.unlock.editor_button"), () ->
+                minecraft.setScreen(new QuestItemUnlockEditorScreen(this)));
             button(frameLeft + frameWidth - 157, frameTop + 7, 68, QuestTranslations.text("circe.editor.chapters"), () ->
                 minecraft.setScreen(new QuestChapterEditorScreen(this)));
             button(frameLeft + frameWidth - 80, frameTop + 7, 68, QuestTranslations.text("circe.editor.book_label"), () ->
