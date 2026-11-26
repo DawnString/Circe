@@ -14,7 +14,7 @@ public final class ObjectiveType
 {
     public enum TargetKind
     {
-        ITEM, ENTITY, EVENT, STATISTIC
+        ITEM, ENTITY, EVENT, STATISTIC, STRUCTURE
     }
 
     private static final Map<String, ObjectiveType> TYPES = new LinkedHashMap<>();
@@ -23,6 +23,18 @@ public final class ObjectiveType
     public static final ObjectiveType SUBMIT = register("circe:submit", "circe.type.submit", TargetKind.ITEM, null);
     public static final ObjectiveType KILL = register("circe:kill", "circe.type.kill", TargetKind.ENTITY, null);
     public static final ObjectiveType EVENT = register("circe:event", "circe.type.event", TargetKind.EVENT, null);
+    public static final ObjectiveType STRUCTURE = register("circe:structure", "circe.type.structure", TargetKind.STRUCTURE,
+        (player, objective) ->
+        {
+            if (player.isSpectator())
+            {
+                return 0;
+            }
+            var level = player.serverLevel();
+            var structure = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
+                .get(objective.target());
+            return structure != null && level.structureManager().getStructureAt(player.blockPosition(), structure).isValid() ? 1 : 0;
+        });
     public static final ObjectiveType STATISTIC = register("circe:statistic", "circe.type.statistic", TargetKind.STATISTIC,
         (player, objective) -> player.getStats().getValue(QuestStatistics.resolve(objective.statisticType(), objective.target())));
     private final String id;

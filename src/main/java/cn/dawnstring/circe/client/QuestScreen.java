@@ -148,8 +148,14 @@ public class QuestScreen extends Screen
             graph.setDefinitions(chapterQuests(), selectedQuest, false);
             showStatus(Component.translatable("circe.graph.drag_cancelled"));
         }
-        List<QuestDefinition> definitions = ClientQuestState.definitions();
-        List<String> chapterIds = ClientQuestState.chapters().stream().map(chapter -> chapter.id()).toList();
+        List<QuestDefinition> definitions = ClientQuestState.definitions().stream()
+            .filter(quest -> isEditing ? !cn.dawnstring.circe.quest.PersonalQuestSavedData.isPersonal(quest.id())
+                : !quest.isCommissionTemplate()).toList();
+        List<String> chapterIds = ClientQuestState.chapters().stream()
+            .filter(chapter -> isEditing ? !chapter.id().equals(cn.dawnstring.circe.quest.PersonalQuestSavedData.CHAPTER)
+                : definitions.stream().anyMatch(quest -> quest.chapter().equals(chapter.id()))
+                    || ClientQuestState.editableDefinitions().stream().noneMatch(quest -> quest.chapter().equals(chapter.id())))
+            .map(chapter -> chapter.id()).toList();
         if (!shouldForce && definitions.equals(knownDefinitions) && chapterIds.equals(chapters))
         {
             return;
@@ -553,6 +559,7 @@ public class QuestScreen extends Screen
             return;
         }
         isEditing = !isEditing;
+        refreshCatalog(true);
         popup.close();
         contextMenu.close();
         prerequisiteTarget = null;

@@ -22,13 +22,27 @@ public record QuestDefinition(
     List<Reward> rewards,
     GraphPosition position,
     boolean isTeamShared,
-    boolean isTeamReward)
+    boolean isTeamReward,
+    boolean isCommissionTemplate)
 {
     public QuestDefinition
     {
         prerequisites = List.copyOf(prerequisites);
         objectives = List.copyOf(objectives);
         rewards = List.copyOf(rewards);
+        if (isTeamShared && objectives.stream().anyMatch(objective ->
+            objective.type() == ObjectiveType.STATISTIC && objective.statisticSelection().scope().equals("player")))
+        {
+            throw new IllegalArgumentException("circe.stat.error.personal");
+        }
+    }
+
+    public QuestDefinition(ResourceLocation id, int revision, String chapter, int order, String title,
+        String description, String image, List<ResourceLocation> prerequisites, List<Objective> objectives,
+        List<Reward> rewards, GraphPosition position, boolean isTeamShared, boolean isTeamReward)
+    {
+        this(id, revision, chapter, order, title, description, image, prerequisites, objectives, rewards,
+            position, isTeamShared, isTeamReward, false);
     }
 
     public QuestDefinition(ResourceLocation id, int revision, String chapter, int order, String title,
@@ -79,11 +93,26 @@ public record QuestDefinition(
     }
 
     public record Objective(String id, ObjectiveType type, ResourceLocation target, int count, String title,
-        ResourceLocation statisticType, boolean isSinceUnlock, JsonObject configuration)
+        ResourceLocation statisticType, boolean isSinceUnlock, JsonObject configuration, StatisticSelection statisticSelection)
     {
         public Objective
         {
             configuration = type.schema().normalize(configuration);
+            if (type == ObjectiveType.STRUCTURE && count != 1)
+            {
+                throw new QuestValidationException("circe.validation.structure_count");
+            }
+            java.util.Objects.requireNonNull(statisticSelection);
+            if (isSinceUnlock && statisticSelection.sinceActivity())
+            {
+                throw new IllegalArgumentException("circe.validation.stat_mode");
+            }
+        }
+
+        public Objective(String id, ObjectiveType type, ResourceLocation target, int count, String title,
+            ResourceLocation statisticType, boolean isSinceUnlock, JsonObject configuration)
+        {
+            this(id, type, target, count, title, statisticType, isSinceUnlock, configuration, StatisticSelection.DEFAULT);
         }
 
         @Override
@@ -162,7 +191,7 @@ public record QuestDefinition(
                 throw new QuestValidationException("circe.validation.objective_count", maximumCount);
             }
             String mode = GsonHelper.getAsString(objective, "statistic_mode", "total");
-            if (!mode.equals("total") && !mode.equals("since_unlock"))
+            if (!List.of("total", "since_unlock", "since_activity").contains(mode))
             {
                 throw new QuestValidationException("circe.validation.stat_mode", mode);
             }
@@ -172,7 +201,8 @@ public record QuestDefinition(
                 ResourceLocation.parse(GsonHelper.getAsString(objective, "target")),
                 count, text(objective, "title", null, 256),
                 ResourceLocation.parse(GsonHelper.getAsString(objective, "statistic_type", "minecraft:custom")),
-                mode.equals("since_unlock"), GsonHelper.getAsJsonObject(objective, "config", new JsonObject())));
+                mode.equals("since_unlock"), GsonHelper.getAsJsonObject(objective, "config", new JsonObject()),
+                type == ObjectiveType.STATISTIC ? StatisticSelection.parse(objective) : StatisticSelection.DEFAULT));
         }
         if (objectives.isEmpty() || objectives.size() > 16 || prerequisites.size() > 32)
         {
@@ -207,12 +237,17 @@ public record QuestDefinition(
         {
             throw new IllegalArgumentException("circe.team.error.scope");
         }
+        String usage = GsonHelper.getAsString(json, "usage", "public");
+        if (!List.of("public", "template").contains(usage))
+        {
+            throw new IllegalArgumentException("circe.personal.error.usage");
+        }
         return new QuestDefinition(
             id, revision, text(json, "chapter", "circe.chapter.beginning", 256),
             GsonHelper.getAsInt(json, "order", 0), text(json, "title", null, 256),
             text(json, "description", "", 8192), text(json, "image", "", 256), prerequisites, objectives, rewards,
             json.has("position") ? GraphPosition.parse(GsonHelper.getAsJsonObject(json, "position")) : null,
-            progressScope.equals("team"), rewardScope.equals("team"));
+            progressScope.equals("team"), rewardScope.equals("team"), usage.equals("template"));
     }
 
     public JsonObject toJson()
@@ -226,6 +261,7 @@ public record QuestDefinition(
         json.addProperty("image", image);
         json.addProperty("progress_scope", isTeamShared ? "team" : "player");
         json.addProperty("reward_scope", isTeamReward ? "team" : "player");
+        json.addProperty("usage", isCommissionTemplate ? "template" : "public");
         if (position != null)
         {
             json.add("position", position.toJson());
@@ -249,7 +285,9 @@ public record QuestDefinition(
             if (objective.type() == ObjectiveType.STATISTIC)
             {
                 entry.addProperty("statistic_type", objective.statisticType().toString());
-                entry.addProperty("statistic_mode", objective.isSinceUnlock() ? "since_unlock" : "total");
+                entry.addProperty("statistic_mode", objective.statisticSelection().sinceActivity() ? "since_activity"
+                    : objective.isSinceUnlock() ? "since_unlock" : "total");
+                objective.statisticSelection().write(entry);
             }
             objectiveEntries.add(entry);
         }

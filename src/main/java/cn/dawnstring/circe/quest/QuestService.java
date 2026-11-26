@@ -10,7 +10,6 @@ import cn.dawnstring.circe.network.EditPayload;
 import cn.dawnstring.circe.network.EditResultPayload;
 import cn.dawnstring.circe.network.ProgressPayload;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -37,13 +36,36 @@ public final class QuestService
     {
     }
 
+    public static List<QuestDefinition> definitionsFor(ServerPlayer player)
+    {
+        List<QuestDefinition> definitions = new ArrayList<>(CATALOG.all().stream()
+            .filter(quest -> !quest.isCommissionTemplate()).toList());
+        definitions.addAll(PersonalQuestSavedData.get(player.server).definitions(player.getUUID()));
+        return definitions;
+    }
+
+    public static QuestDefinition definitionFor(ServerPlayer player, ResourceLocation id)
+    {
+        return PersonalQuestSavedData.isPersonal(id)
+            ? PersonalQuestSavedData.get(player.server).definition(player.getUUID(), id) : CATALOG.get(id);
+    }
+
     public static boolean isUnlocked(ServerPlayer player, QuestDefinition definition)
     {
+        if (PersonalQuestSavedData.isPersonal(definition.id()))
+        {
+            return PersonalQuestSavedData.get(player.server).definition(player.getUUID(), definition.id()) != null;
+        }
+        if (definition.isCommissionTemplate())
+        {
+            return false;
+        }
         QuestSavedData saved = QuestSavedData.get(player.server);
         return definition.prerequisites().stream().allMatch(id ->
         {
             QuestDefinition prerequisite = CATALOG.get(id);
-            return prerequisite != null && saved.peekFor(player, prerequisite).isCompleted();
+            return prerequisite != null && !prerequisite.isCommissionTemplate()
+                && saved.peekFor(player, prerequisite).isCompleted();
         });
     }
 
@@ -51,15 +73,45 @@ public final class QuestService
     {
         reconcile(player);
         JsonObject catalog = new JsonObject();
-        catalog.add("quests", JsonParser.parseString(CATALOG.serialized()));
+        JsonObject quests = new JsonObject();
+        CATALOG.all().stream().filter(quest -> canEdit(player) || !quest.isCommissionTemplate())
+            .forEach(quest -> quests.add(quest.id().toString(), quest.toJson()));
+        PersonalQuestSavedData.get(player.server).definitions(player.getUUID())
+            .forEach(quest -> quests.add(quest.id().toString(), quest.toJson()));
+        catalog.add("quests", quests);
         catalog.addProperty("title", CATALOG.title());
         catalog.addProperty("canEdit", canEdit(player));
+        com.google.gson.JsonArray structures = new com.google.gson.JsonArray();
+        if (canEdit(player))
+        {
+            player.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
+                .keySet().stream().sorted().forEach(id -> structures.add(id.toString()));
+        }
+        catalog.add("structures", structures);
         catalog.addProperty("revision", CATALOG.revision());
-        catalog.add("chapters", CATALOG.chaptersJson());
+        JsonObject chapters = CATALOG.chaptersJson();
+        if (!canEdit(player))
+        {
+            for (String chapter : List.copyOf(chapters.keySet()))
+            {
+                boolean hasTemplates = CATALOG.all().stream().anyMatch(quest -> quest.chapter().equals(chapter) && quest.isCommissionTemplate());
+                boolean hasPublic = CATALOG.all().stream().anyMatch(quest -> quest.chapter().equals(chapter) && !quest.isCommissionTemplate());
+                if (hasTemplates && !hasPublic)
+                {
+                    chapters.remove(chapter);
+                }
+            }
+        }
+        if (!PersonalQuestSavedData.get(player.server).definitions(player.getUUID()).isEmpty())
+        {
+            chapters.add(PersonalQuestSavedData.CHAPTER, new ChapterDefinition(PersonalQuestSavedData.CHAPTER,
+                "circe.personal.chapter", Integer.MAX_VALUE, ResourceLocation.parse("minecraft:writable_book")).toJson());
+        }
+        catalog.add("chapters", chapters);
         catalog.add("item_unlocks", CATALOG.itemUnlocksJson());
         QuestSavedData saved = QuestSavedData.get(player.server);
         ResourceLocation tracked = saved.tracked(player.getUUID());
-        if (tracked != null && CATALOG.get(tracked) == null)
+        if (tracked != null && definitionFor(player, tracked) == null)
         {
             saved.track(player.getUUID(), null);
             tracked = null;
@@ -67,8 +119,9 @@ public final class QuestService
         catalog.addProperty("tracked", tracked == null ? "" : tracked.toString());
         JsonObject states = new JsonObject();
         Map<ResourceLocation, CompoundTag> previous = new HashMap<>();
-        for (var definition : CATALOG.all())
+        for (var entry : quests.entrySet())
         {
+            QuestDefinition definition = definitionFor(player, ResourceLocation.parse(entry.getKey()));
             CompoundTag state = saved.stateFor(player, definition);
             state.putBoolean("unlocked", isUnlocked(player, definition));
             state.putString("tracked", tracked == null ? "" : tracked.toString());
@@ -121,7 +174,7 @@ public final class QuestService
     public static void reconcile(ServerPlayer player)
     {
         QuestSavedData saved = QuestSavedData.get(player.server);
-        List<QuestDefinition> definitions = CATALOG.all();
+        List<QuestDefinition> definitions = definitionsFor(player);
         boolean hasNewCompletion;
         do
         {
@@ -178,6 +231,11 @@ public final class QuestService
         {
             return false;
         }
+        // 探索记录一旦达标就冻结，即使同一任务中的其他目标尚未完成。
+        if (objective.type() == ObjectiveType.STRUCTURE && progress.count(objective.id()) >= objective.count())
+        {
+            return false;
+        }
         var retries = POLL_RETRY_TICKS.computeIfAbsent(player.getUUID(), ignored -> new HashMap<>());
         String key = definition.id() + "/" + definition.revision() + "/" + objective.id();
         long currentTick = player.server.overworld().getGameTime();
@@ -187,6 +245,18 @@ public final class QuestService
         }
         try
         {
+            if (objective.type() == ObjectiveType.STATISTIC && PersonalQuestSavedData.isPersonal(definition.id()))
+            {
+                int count = player.getStats().getValue(QuestStatistics.resolve(objective.statisticType(), objective.target()));
+                retries.remove(key);
+                return progress.updateStatistic(objective, count);
+            }
+            if (objective.type() == ObjectiveType.STATISTIC)
+            {
+                var ledger = QuestStatisticSavedData.get(player.server).ledger(player, definition, objective, progress);
+                retries.remove(key);
+                return progress.setCount(objective, ledger == null ? 0 : (int) Math.min(objective.count(), ledger.total()));
+            }
             var team = definition.isTeamShared() ? QuestTeamSavedData.get(player.server).team(player.getUUID()) : null;
             if (team != null)
             {
@@ -234,7 +304,7 @@ public final class QuestService
         reconcile(player);
         QuestSavedData saved = QuestSavedData.get(player.server);
         // 固定事件发生时的资格，避免同一事件又解锁又计入后继任务。
-        List<QuestDefinition> eligible = CATALOG.all().stream()
+        List<QuestDefinition> eligible = definitionsFor(player).stream()
             .filter(definition -> isUnlocked(player, definition))
             .toList();
         for (QuestDefinition definition : eligible)
@@ -264,7 +334,7 @@ public final class QuestService
             return;
         }
         LAST_ACTION.put(player.getUUID(), tick);
-        QuestDefinition definition = CATALOG.get(payload.questId());
+        QuestDefinition definition = definitionFor(player, payload.questId());
         if (definition == null || player.isSpectator())
         {
             return;
@@ -424,13 +494,13 @@ public final class QuestService
     {
         QuestSavedData saved = QuestSavedData.get(player.server);
         ResourceLocation tracked = saved.tracked(player.getUUID());
-        if (tracked != null && CATALOG.get(tracked) == null)
+        if (tracked != null && definitionFor(player, tracked) == null)
         {
             saved.track(player.getUUID(), null);
             tracked = null;
         }
         Map<ResourceLocation, CompoundTag> previous = LAST_SENT.computeIfAbsent(player.getUUID(), ignored -> new HashMap<>());
-        for (QuestDefinition definition : CATALOG.all())
+        for (QuestDefinition definition : definitionsFor(player))
         {
             CompoundTag state = saved.stateFor(player, definition);
             state.putBoolean("unlocked", isUnlocked(player, definition));

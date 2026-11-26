@@ -18,7 +18,7 @@ public final class ChapterProgress
         boolean hasTasks = false;
         for (QuestDefinition definition : definitions)
         {
-            if (definition.chapter().equals(chapter))
+            if (!definition.isCommissionTemplate() && definition.chapter().equals(chapter))
             {
                 hasTasks = true;
                 if (!completed.test(definition.id()))

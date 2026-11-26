@@ -22,6 +22,7 @@ public final class ClientQuestState
     private static final Map<String, ChapterDefinition> CHAPTERS = new LinkedHashMap<>();
     private static List<cn.dawnstring.circe.quest.ItemUnlockRule> itemUnlocks = List.of();
     private static ResourceLocation trackedQuest;
+    private static List<ResourceLocation> structures = List.of();
     private static long lastProgressChange;
     private static String bookTitle = "circe.screen.title";
     private static boolean canEdit;
@@ -35,6 +36,7 @@ public final class ClientQuestState
 
     public static void receiveCatalog(CatalogPayload payload)
     {
+        ClientQuestStatistics.clearBoard();
         var catalog = JsonParser.parseString(payload.json()).getAsJsonObject();
         var rules = catalog.getAsJsonObject("item_unlocks").entrySet().stream()
             .map(entry -> cn.dawnstring.circe.quest.ItemUnlockRule.parse(entry.getKey(), entry.getValue().getAsJsonObject())).toList();
@@ -55,6 +57,8 @@ public final class ClientQuestState
             unlocked.put(id, state.getBoolean("unlocked"));
         });
         String title = catalog.get("title").getAsString();
+        var structureIds = catalog.has("structures") ? catalog.getAsJsonArray("structures").asList().stream()
+            .map(value -> ResourceLocation.parse(value.getAsString())).toList() : List.<ResourceLocation>of();
         boolean hasEditPermission = catalog.get("canEdit").getAsBoolean();
         long revision = catalog.get("revision").getAsLong();
         String tracked = catalog.get("tracked").getAsString();
@@ -70,6 +74,7 @@ public final class ClientQuestState
         UNLOCKED.clear();
         UNLOCKED.putAll(unlocked);
         bookTitle = title;
+        structures = structureIds;
         canEdit = hasEditPermission;
         bookRevision = revision;
         trackedQuest = trackedId != null && definitions.containsKey(trackedId) ? trackedId : null;
@@ -107,6 +112,11 @@ public final class ClientQuestState
         return itemUnlocks;
     }
 
+    public static List<ResourceLocation> structures()
+    {
+        return structures;
+    }
+
     public static boolean isChapterCompleted(String chapter)
     {
         return cn.dawnstring.circe.quest.ChapterProgress.isCompleted(chapter, DEFINITIONS.values(), id ->
@@ -131,6 +141,17 @@ public final class ClientQuestState
     {
         return CHAPTERS.values().stream().sorted(java.util.Comparator.comparingInt(ChapterDefinition::order)
             .thenComparing(ChapterDefinition::id)).toList();
+    }
+
+    public static List<ChapterDefinition> editableChapters()
+    {
+        return chapters().stream().filter(chapter -> !chapter.id().equals(
+            cn.dawnstring.circe.quest.PersonalQuestSavedData.CHAPTER)).toList();
+    }
+
+    public static List<QuestDefinition> editableDefinitions()
+    {
+        return definitions().stream().filter(quest -> !cn.dawnstring.circe.quest.PersonalQuestSavedData.isPersonal(quest.id())).toList();
     }
 
     public static ChapterDefinition chapter(String id)
@@ -191,12 +212,14 @@ public final class ClientQuestState
 
     public static void clear()
     {
+        ClientQuestStatistics.clear();
         ClientQuestTeams.clear();
         DEFINITIONS.clear();
         PROGRESS.clear();
         UNLOCKED.clear();
         CHAPTERS.clear();
         itemUnlocks = List.of();
+        structures = List.of();
         ClientItemUnlocks.invalidate();
         trackedQuest = null;
         lastProgressChange = 0;

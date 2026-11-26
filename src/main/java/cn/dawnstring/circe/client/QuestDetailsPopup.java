@@ -23,6 +23,7 @@ public final class QuestDetailsPopup
     private final QuestButton submitButton;
     private final QuestButton claimButton;
     private final QuestButton closeButton;
+    private final QuestButton contributionsButton;
     private ResourceLocation questId;
     private int left;
     private int top;
@@ -31,6 +32,8 @@ public final class QuestDetailsPopup
     private int scroll;
     private int contentHeight;
     private long openedAt;
+    private long lastStatisticsRequest;
+    private int statisticRequestIndex;
 
     public QuestDetailsPopup()
     {
@@ -47,12 +50,14 @@ public final class QuestDetailsPopup
         claimButton = new QuestButton(0, 0, 60, Component.translatable("circe.button.claim_short"),
             button -> send(ActionPayload.Action.CLAIM, ""));
         closeButton = new QuestButton(0, 0, 16, Component.literal("×"), button -> close());
+        contributionsButton = new QuestButton(0, 0, 100, Component.translatable("circe.stat.board.title"), button ->
+            Minecraft.getInstance().setScreen(new QuestContributionScreen(Minecraft.getInstance().screen, questId)));
         close();
     }
 
     public List<QuestButton> buttons()
     {
-        return List.of(trackButton, submitButton, claimButton, closeButton);
+        return List.of(trackButton, submitButton, claimButton, closeButton, contributionsButton);
     }
 
     public void open(ResourceLocation questId)
@@ -61,6 +66,8 @@ public final class QuestDetailsPopup
         scroll = 0;
         contentHeight = 0;
         openedAt = Util.getMillis();
+        lastStatisticsRequest = 0;
+        statisticRequestIndex = 0;
         update();
     }
 
@@ -114,6 +121,8 @@ public final class QuestDetailsPopup
         closeButton.setPosition(left + width - 22, top + 5);
         closeButton.setWidth(16);
         closeButton.setHeight(16);
+        contributionsButton.setPosition(left + 8, footerY - 24);
+        contributionsButton.setWidth(width - 16);
     }
 
     public void update()
@@ -125,12 +134,20 @@ public final class QuestDetailsPopup
             return;
         }
         buttons().forEach(button -> button.visible = true);
+        contributionsButton.visible = definition.objectives().stream().anyMatch(objective -> objective.type() == ObjectiveType.STATISTIC);
         var progress = ClientQuestState.progress(definition);
         trackButton.active = ClientQuestState.isUnlocked(definition) || questId.equals(ClientQuestState.trackedQuest());
         trackButton.setMessage(Component.translatable(questId.equals(ClientQuestState.trackedQuest())
             ? "circe.button.untrack_short" : "circe.button.track_short"));
         submitButton.active = ClientQuestState.isUnlocked(definition) && !progress.isCompleted() && nextSubmission() != null;
         claimButton.active = progress.isCompleted() && !progress.isClaimed();
+        if (contributionsButton.visible && Util.getMillis() - lastStatisticsRequest >= 1000)
+        {
+            var statistics = definition.objectives().stream().filter(objective -> objective.type() == ObjectiveType.STATISTIC).toList();
+            var objective = statistics.get(statisticRequestIndex++ % statistics.size());
+            ClientQuestStatistics.request("board", questId, objective.id());
+            lastStatisticsRequest = Util.getMillis();
+        }
     }
 
     public void render(GuiGraphics graphics, Font font, int anchorX, int anchorY)
@@ -161,7 +178,7 @@ public final class QuestDetailsPopup
     private void renderBody(GuiGraphics graphics, Font font, QuestDefinition definition)
     {
         int bodyTop = top + 34;
-        int bodyBottom = top + height - 32;
+        int bodyBottom = top + height - 32 - (contributionsButton.visible ? 24 : 0);
         scroll = Math.clamp(scroll, 0, Math.max(0, contentHeight - bodyHeight()));
         QuestUiViewport.enableScissor(graphics, left + 6, bodyTop, left + width - 6, bodyBottom);
         int startY = bodyTop - scroll;
@@ -207,6 +224,24 @@ public final class QuestDetailsPopup
                 cursorY += 11;
             }
             graphics.drawString(font, counter, left + width - 10 - counterWidth, labelY, QuestTheme.text(), false);
+            if (objective.type() == ObjectiveType.STATISTIC)
+            {
+                String mode = objective.statisticSelection().sinceActivity() ? "since_activity" : objective.isSinceUnlock() ? "since_unlock" : "total";
+                cursorY = wrapped(graphics, font, Component.translatable("circe.stat.scope." + objective.statisticSelection().scope())
+                    .append(" · ").append(Component.translatable("circe.stat.mode." + mode)), cursorY + 2, QuestTheme.muted());
+                var board = ClientQuestStatistics.board(definition, objective.id());
+                if (board != null && board.get("available").getAsBoolean())
+                {
+                    String amount = cn.dawnstring.circe.quest.QuestStatistics.amount(objective,
+                        board.getAsJsonObject("self").get("count").getAsLong());
+                    cursorY = wrapped(graphics, font, Component.translatable("circe.stat.board.my_contribution", amount),
+                        cursorY + 2, QuestTheme.gold());
+                }
+                else if (board != null && objective.statisticSelection().sinceActivity() && board.get("started_at").getAsLong() == 0)
+                {
+                    cursorY = wrapped(graphics, font, Component.translatable("circe.stat.board.waiting"), cursorY + 2, QuestTheme.gold());
+                }
+            }
         }
         var submission = nextSubmission();
         if (submission != null && ClientQuestState.isUnlocked(definition))
@@ -273,7 +308,7 @@ public final class QuestDetailsPopup
 
     private int bodyHeight()
     {
-        return Math.max(1, height - 66);
+        return Math.max(1, height - 66 - (contributionsButton.visible ? 24 : 0));
     }
 
     private QuestDefinition.Objective nextSubmission()

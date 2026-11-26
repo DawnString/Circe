@@ -21,6 +21,7 @@ public final class ClientQuestTeams
 
     public static void receive(TeamStatePayload payload)
     {
+        ClientQuestStatistics.clearBoard();
         state = JsonParser.parseString(payload.json()).getAsJsonObject();
         var level = Minecraft.getInstance().level;
         message = level == null ? Component.empty()

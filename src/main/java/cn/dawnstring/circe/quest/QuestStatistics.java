@@ -151,4 +151,12 @@ public final class QuestStatistics
         String suffix = unit == Unit.COUNT ? "" : " " + unit.title();
         return unit.input(count) + "/" + unit.input(objective.count()) + suffix;
     }
+
+    public static String amount(QuestDefinition.Objective objective, long count)
+    {
+        Unit unit = unit(objective.statisticType(), objective.target());
+        String number = BigDecimal.valueOf(count).divide(BigDecimal.valueOf(unit.multiplier), 8,
+            java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+        return number + (unit == Unit.COUNT ? "" : " " + unit.title());
+    }
 }

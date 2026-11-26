@@ -116,6 +116,24 @@ public class QuestSavedData extends SavedData
         return true;
     }
 
+    public void removePersonal(UUID playerId, ResourceLocation questId)
+    {
+        if (!PersonalQuestSavedData.isPersonal(questId))
+        {
+            throw new IllegalArgumentException("Expected personal quest ID");
+        }
+        var quests = players.get(playerId);
+        if (quests != null)
+        {
+            quests.remove(questId);
+        }
+        if (questId.equals(tracked(playerId)))
+        {
+            track(playerId, null);
+        }
+        setDirty();
+    }
+
     public void removeTeam(UUID teamId)
     {
         teams.remove(teamId);

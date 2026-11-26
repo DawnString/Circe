@@ -105,7 +105,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
         int contentWidth = frameWidth - (isGraphEditor ? 28 : 184);
         if (selectedChapter == null || ClientQuestState.chapter(selectedChapter) == null)
         {
-            selectedChapter = ClientQuestState.chapters().isEmpty() ? "" : ClientQuestState.chapters().getFirst().id();
+            selectedChapter = ClientQuestState.editableChapters().isEmpty() ? "" : ClientQuestState.editableChapters().getFirst().id();
         }
         if (values.get("chapter").isEmpty())
         {
@@ -120,7 +120,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
             button(frameLeft + frameWidth - 80, frameTop + 7, 68, QuestTranslations.text("circe.editor.book_label"), () ->
                 minecraft.setScreen(new QuestTitleEditorScreen(this)));
             addRenderableWidget(new QuestDropdown(frameLeft + 10, frameTop + 43, 145,
-                ClientQuestState.chapters().stream().map(chapter -> new QuestDropdown.Option(chapter.id(),
+                ClientQuestState.editableChapters().stream().map(chapter -> new QuestDropdown.Option(chapter.id(),
                     Component.translatable(chapter.title()))).toList(), selectedChapter, chapter ->
                 {
                     selectedChapter = chapter;
@@ -132,7 +132,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
             {
                 if (!isPending)
                 {
-                    if (ClientQuestState.chapters().isEmpty())
+                    if (ClientQuestState.editableChapters().isEmpty())
                     {
                         minecraft.setScreen(new QuestChapterEditorScreen(this));
                         return;
@@ -141,7 +141,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
                     rebuild();
                 }
             }).primary();
-            var definitions = ClientQuestState.definitions().stream().filter(definition -> definition.chapter().equals(selectedChapter)).toList();
+            var definitions = ClientQuestState.editableDefinitions().stream().filter(definition -> definition.chapter().equals(selectedChapter)).toList();
             listPage = Math.clamp(listPage, 0, Math.max(0, (definitions.size() - 1) / 8));
             int first = listPage * 8;
             for (int index = first; index < Math.min(first + 8, definitions.size()); index++)
@@ -222,7 +222,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
         bind("title", left, top + 42, width, QuestTranslations.text("circe.editor.quest_title"), 256);
         label(QuestTranslations.text("circe.editor.chapter"), left, top + 72);
         addRenderableWidget(new QuestDropdown(left, top + 84, width,
-            ClientQuestState.chapters().stream().map(chapter -> new QuestDropdown.Option(chapter.id(),
+            ClientQuestState.editableChapters().stream().map(chapter -> new QuestDropdown.Option(chapter.id(),
                 Component.translatable(chapter.title()))).toList(), values.get("chapter"),
             chapter -> values.put("chapter", chapter)));
         int half = (width - 12) / 2;
@@ -253,11 +253,17 @@ public final class QuestEditorScreen extends QuestEditingScreen
             minecraft.setScreen(new QuestRichTextEditorScreen(this, values.get("description"),
                 text -> values.put("description", text)))).primary();
         label(QuestTranslations.text("circe.editor.markup_hint"), left, top + 66);
-        description = addRenderableWidget(new QuestMultilineEditBox(font, left, top + 82, width, 166,
+        description = addRenderableWidget(new QuestMultilineEditBox(font, left, top + 82, width, 120,
             Component.translatable("circe.editor.description_placeholder"), Component.translatable("circe.editor.description")));
         description.setCharacterLimit(8192);
         description.setValue(values.get("description"));
         description.setValueListener(value -> values.put("description", value));
+        label(QuestTranslations.text("circe.personal.editor.usage"), left, top + 218);
+        addRenderableWidget(new QuestDropdown(left, top + 230, width, java.util.List.of(
+            new QuestDropdown.Option("public", Component.translatable("circe.personal.editor.public")),
+            new QuestDropdown.Option("template", Component.translatable("circe.personal.editor.template"))),
+            values.get("usage"), value -> values.put("usage", value)));
+        label(QuestTranslations.text("circe.personal.editor.hint"), left, top + 260);
     }
 
     private EditBox bind(String key, int x, int y, int width, String label, int limit)
@@ -351,13 +357,13 @@ public final class QuestEditorScreen extends QuestEditingScreen
         draft.addProperty("title", QuestTranslations.text("circe.editor.new_quest"));
         if (selectedChapter == null)
         {
-            selectedChapter = ClientQuestState.chapters().isEmpty() ? "" : ClientQuestState.chapters().getFirst().id();
+            selectedChapter = ClientQuestState.editableChapters().isEmpty() ? "" : ClientQuestState.editableChapters().getFirst().id();
         }
         draft.addProperty("chapter", selectedChapter);
         draft.addProperty("description", "");
         draft.addProperty("image", "");
         draft.addProperty("revision", 1);
-        draft.addProperty("order", ClientQuestState.definitions().size());
+        draft.addProperty("order", ClientQuestState.editableDefinitions().size());
         draft.add("prerequisites", new JsonArray());
         JsonArray objectives = new JsonArray();
         objectives.add(defaultEntry(true, 1));
@@ -374,6 +380,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
         {
             values.put(key, draft.get(key).getAsString());
         }
+        values.put("usage", draft.has("usage") ? draft.get("usage").getAsString() : "public");
         values.put("progress_scope", draft.has("progress_scope") ? draft.get("progress_scope").getAsString() : "team");
         values.put("reward_scope", draft.has("reward_scope") ? draft.get("reward_scope").getAsString() : "player");
         values.put("prerequisites", java.util.stream.StreamSupport.stream(draft.getAsJsonArray("prerequisites").spliterator(), false)
@@ -397,7 +404,7 @@ public final class QuestEditorScreen extends QuestEditingScreen
             {
                 throw new IllegalArgumentException(QuestTranslations.text("circe.error.quest_exists"));
             }
-            for (String key : new String[]{"title", "chapter", "description", "image", "progress_scope", "reward_scope"})
+            for (String key : new String[]{"title", "chapter", "description", "image", "progress_scope", "reward_scope", "usage"})
             {
                 draft.addProperty(key, values.get(key));
             }

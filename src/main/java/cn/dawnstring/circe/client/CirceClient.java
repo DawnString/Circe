@@ -31,6 +31,7 @@ public class CirceClient
         QuestNetwork.installClientReceivers(ClientQuestState::receiveCatalog,
             ClientQuestState::receiveProgress, ClientQuestState::receiveEditResult);
         QuestNetwork.installTeamReceiver(ClientQuestTeams::receive);
+        QuestNetwork.installStatisticReceiver(ClientQuestStatistics::receive);
         QuestNetwork.installMediaReceivers(QuestCompletionBanner::receive, ClientQuestImages::receive);
         modEventBus.addListener(CirceClient::registerKeys);
         modEventBus.addListener(CirceClient::registerHud);

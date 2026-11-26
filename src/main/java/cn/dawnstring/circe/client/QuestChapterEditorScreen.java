@@ -56,7 +56,7 @@ public final class QuestChapterEditorScreen extends QuestEditingScreen
         }
         values.put("id", "circe:chapter_" + suffix);
         values.put("title", QuestTranslations.text("circe.editor.new_chapter"));
-        values.put("order", Integer.toString(ClientQuestState.chapters().size()));
+        values.put("order", Integer.toString(ClientQuestState.editableChapters().size()));
         values.put("icon", "minecraft:book");
         baseline = ClientQuestState.bookRevision();
         shouldConfirmDelete = false;
@@ -70,7 +70,7 @@ public final class QuestChapterEditorScreen extends QuestEditingScreen
             createDraft();
             rebuild();
         }).primary();
-        var chapters = ClientQuestState.chapters();
+        var chapters = ClientQuestState.editableChapters();
         listPage = Math.clamp(listPage, 0, Math.max(0, (chapters.size() - 1) / 10));
         for (int index = listPage * 10; index < Math.min(chapters.size(), listPage * 10 + 10); index++)
         {

@@ -264,7 +264,8 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
                     && (!sameObjectives(definition.objectives(), existing.objectives())
                     || !definition.prerequisites().equals(existing.prerequisites())
                     || definition.isTeamShared() != existing.isTeamShared()
-                    || definition.isTeamReward() != existing.isTeamReward()))))
+                    || definition.isTeamReward() != existing.isTeamReward()
+                    || definition.isCommissionTemplate() != existing.isCommissionTemplate()))))
                 {
                     throw new IllegalArgumentException("circe.validation.revision");
                 }
@@ -370,7 +371,7 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
         {
             throw new IllegalArgumentException("circe.validation.quest_limit");
         }
-        candidate.values().forEach(QuestCatalog::validateResources);
+        candidate.values().forEach(this::validateResources);
         JsonObject chapters = GsonHelper.getAsJsonObject(book, "chapters");
         if (chapters.size() > 64)
         {
@@ -378,6 +379,10 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
         }
         for (var entry : chapters.entrySet())
         {
+            if (entry.getKey().equals(PersonalQuestSavedData.CHAPTER))
+            {
+                throw new IllegalArgumentException("circe.personal.error.reserved");
+            }
             ChapterDefinition chapter = ChapterDefinition.parse(entry.getKey(), entry.getValue().getAsJsonObject());
             if (!BuiltInRegistries.ITEM.containsKey(chapter.icon()))
             {
@@ -386,6 +391,11 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
         }
         for (var definition : candidate.values())
         {
+            if (!definition.isCommissionTemplate() && definition.prerequisites().stream().anyMatch(id ->
+                candidate.containsKey(id) && candidate.get(id).isCommissionTemplate()))
+            {
+                throw new IllegalArgumentException("circe.personal.error.template_dependency");
+            }
             if (!chapters.has(definition.chapter()))
             {
                 throw new IllegalArgumentException("circe.validation.chapter_required");
@@ -418,14 +428,15 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
         {
             ItemUnlockRule rule = ItemUnlockRule.parse(entry.getKey(), entry.getValue().getAsJsonObject());
             Set<ResourceLocation> required = new HashSet<>(rule.tasks());
-            if (!definitions.keySet().containsAll(required)
+            if (required.stream().anyMatch(id -> definitions.containsKey(id) && definitions.get(id).isCommissionTemplate())
+                || !definitions.keySet().containsAll(required)
                 || rule.chapters().stream().anyMatch(chapter -> !book.getAsJsonObject("chapters").has(chapter)))
             {
                 throw new IllegalArgumentException("circe.validation.unlock_reference");
             }
             for (String chapter : rule.chapters())
             {
-                var chapterTasks = definitions.values().stream().filter(task -> task.chapter().equals(chapter)).toList();
+                var chapterTasks = definitions.values().stream().filter(task -> !task.isCommissionTemplate() && task.chapter().equals(chapter)).toList();
                 if (chapterTasks.isEmpty())
                 {
                     throw new IllegalArgumentException("circe.validation.unlock_empty_chapter");
@@ -483,7 +494,8 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
                 && previous.configuration().equals(objective.configuration())
                 && (objective.type() != ObjectiveType.STATISTIC
                     || previous.statisticType().equals(objective.statisticType())
-                        && previous.isSinceUnlock() == objective.isSinceUnlock()));
+                        && previous.isSinceUnlock() == objective.isSinceUnlock()
+                        && previous.statisticSelection().equals(objective.statisticSelection())));
             if (!hasMatch)
             {
                 return false;
@@ -559,8 +571,12 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
             .toList();
     }
 
-    private static void validateResources(QuestDefinition definition)
+    private void validateResources(QuestDefinition definition)
     {
+        if (PersonalQuestSavedData.isPersonal(definition.id()) || definition.chapter().equals(PersonalQuestSavedData.CHAPTER))
+        {
+            throw new IllegalArgumentException("circe.personal.error.reserved");
+        }
         for (var objective : definition.objectives())
         {
             objective.type().validate(objective);
@@ -570,10 +586,16 @@ public class QuestCatalog extends SimpleJsonResourceReloadListener
                     && !objective.target().equals(ResourceLocation.withDefaultNamespace("air"));
                 case ENTITY -> BuiltInRegistries.ENTITY_TYPE.containsKey(objective.target());
                 case EVENT -> true;
+                case STRUCTURE -> lookup != null && lookup.lookupOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)
+                    .get(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.STRUCTURE, objective.target())).isPresent();
                 case STATISTIC -> QuestStatistics.resolve(objective.statisticType(), objective.target()) != null;
             };
             if (!isValid)
             {
+                if (objective.type().targetKind() == ObjectiveType.TargetKind.STRUCTURE)
+                {
+                    throw new QuestValidationException("circe.validation.structure_target", objective.target().toString());
+                }
                 throw new IllegalArgumentException("Unknown objective target " + objective.target());
             }
         }

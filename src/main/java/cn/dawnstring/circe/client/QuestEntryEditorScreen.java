@@ -66,7 +66,13 @@ public final class QuestEntryEditorScreen extends QuestEditingScreen
                         case ENTITY -> "minecraft:zombie";
                         case EVENT -> "circe:event";
                         case STATISTIC -> "minecraft:jump";
+                        case STRUCTURE -> ClientQuestState.structures().stream().findFirst()
+                            .orElse(ResourceLocation.withDefaultNamespace("ancient_city")).toString();
                     });
+                    if (type == ObjectiveType.STRUCTURE)
+                    {
+                        entry.addProperty("count", 1);
+                    }
                     entry.addProperty("statistic_type", "minecraft:custom");
                     entry.addProperty("statistic_mode", "total");
                     entry.remove("config");
@@ -89,6 +95,7 @@ public final class QuestEntryEditorScreen extends QuestEditingScreen
             y += 50;
         }
         boolean isStatistic = isObjective && type == ObjectiveType.STATISTIC;
+        boolean isStructure = isObjective && type == ObjectiveType.STRUCTURE;
         if (isStatistic)
         {
             y = statisticFields(left, y, width);
@@ -96,10 +103,16 @@ public final class QuestEntryEditorScreen extends QuestEditingScreen
         boolean hasTarget = !isStatistic && (isObjective || rewardType.hasItem());
         if (hasTarget)
         {
-            target = field(left, y, width - 90, isObjective ? QuestTranslations.text("circe.editor.target") : QuestTranslations.text("circe.editor.reward_item"),
+            target = field(left, y, width - 90, isStructure ? QuestTranslations.text("circe.editor.structure_target")
+                : isObjective ? QuestTranslations.text("circe.editor.target") : QuestTranslations.text("circe.editor.reward_item"),
                 entry.get(isObjective ? "target" : "item").getAsString(), 256);
             target.setResponder(value -> entry.addProperty(isObjective ? "target" : "item", value));
-            if (!isObjective || type.targetKind() != ObjectiveType.TargetKind.EVENT)
+            if (isStructure)
+            {
+                button(left + width - 82, y, 82, QuestTranslations.text("circe.button.pick_structure"), () ->
+                    minecraft.setScreen(new QuestStructurePickerScreen(this, id -> entry.addProperty("target", id.toString()))));
+            }
+            else if (!isObjective || type.targetKind() != ObjectiveType.TargetKind.EVENT)
             {
                 button(left + width - 82, y, 82, isObjective && type.targetKind() == ObjectiveType.TargetKind.ENTITY ? QuestTranslations.text("circe.button.pick_entity") : QuestTranslations.text("circe.button.pick_item"), () ->
                     minecraft.setScreen(new QuestItemPickerScreen(this, isObjective && type.targetKind() == ObjectiveType.TargetKind.ENTITY,
@@ -107,10 +120,16 @@ public final class QuestEntryEditorScreen extends QuestEditingScreen
             }
             y += 44;
         }
-        String countLabel = isStatistic ? QuestTranslations.text("circe.editor.stat_count", statisticUnit().title())
+        String countLabel = isStructure ? QuestTranslations.text("circe.editor.structure_count")
+            : isStatistic ? QuestTranslations.text("circe.editor.stat_count", statisticUnit().title())
             : isObjective ? QuestTranslations.text("circe.editor.objective_count") : QuestTranslations.text("circe.editor.reward_count", rewardType.maximumCount());
         String countValue = isStatistic ? statisticUnit().input(entry.get("count").getAsInt()) : entry.get("count").getAsString();
-        count = field(left, y, width, countLabel, countValue, 24);
+        count = field(left, y, isStatistic ? width - Math.min(190, width / 2) - 12 : width, countLabel, countValue, 24);
+        if (isStructure)
+        {
+            count.setEditable(false);
+            label(QuestTranslations.text("circe.editor.structure_hint"), left, y + 34);
+        }
         count.setResponder(value ->
         {
             if (!isStatistic)
@@ -185,9 +204,20 @@ public final class QuestEntryEditorScreen extends QuestEditingScreen
         label(QuestTranslations.text("circe.editor.stat_mode"), left, y + 76);
         addRenderableWidget(new QuestDropdown(left, y + 88, width,
             java.util.List.of(new QuestDropdown.Option("total", "circe.stat.mode.total"),
-                new QuestDropdown.Option("since_unlock", "circe.stat.mode.since_unlock")),
+                new QuestDropdown.Option("since_unlock", "circe.stat.mode.since_unlock"),
+                new QuestDropdown.Option("since_activity", "circe.stat.mode.since_activity")),
             entry.has("statistic_mode") ? entry.get("statistic_mode").getAsString() : "total",
             mode -> entry.addProperty("statistic_mode", mode)));
+        int scopeWidth = Math.min(190, width / 2);
+        String scope = entry.has("statistic_scope") ? entry.get("statistic_scope").getAsString() : "inherit";
+        button(left + width - scopeWidth, y + 132, scopeWidth,
+            QuestTranslations.text("circe.stat.scope.source") + ": " + QuestTranslations.text("circe.stat.scope." + scope), () ->
+                minecraft.setScreen(new QuestStatisticScopeScreen(this, entry, selection ->
+                {
+                    entry.add("statistic_scope", selection.get("statistic_scope"));
+                    entry.add("statistic_players", selection.get("statistic_players"));
+                    entry.add("statistic_teams", selection.get("statistic_teams"));
+                })));
         return y + 132;
     }
 
@@ -205,6 +235,17 @@ public final class QuestEntryEditorScreen extends QuestEditingScreen
             if (isObjective || rewardType.hasItem())
             {
                 net.minecraft.resources.ResourceLocation.parse(target.getValue());
+            }
+            if (isObjective && type == ObjectiveType.STRUCTURE)
+            {
+                if (quantity != 1)
+                {
+                    throw new QuestValidationException("circe.validation.structure_count");
+                }
+                if (!ClientQuestState.structures().contains(ResourceLocation.parse(target.getValue())))
+                {
+                    throw new QuestValidationException("circe.validation.structure_target", target.getValue());
+                }
             }
             if (isObjective)
             {

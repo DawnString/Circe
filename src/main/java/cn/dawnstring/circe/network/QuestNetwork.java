@@ -30,6 +30,13 @@ public final class QuestNetwork
     {
     };
 
+    private static Consumer<StatisticStatePayload> statisticReceiver = ignored -> {};
+
+    public static void installStatisticReceiver(Consumer<StatisticStatePayload> receiver)
+    {
+        statisticReceiver = receiver;
+    }
+
     public static void installTeamReceiver(Consumer<TeamStatePayload> receiver)
     {
         teamReceiver = receiver;
@@ -41,7 +48,16 @@ public final class QuestNetwork
 
     public static void register(RegisterPayloadHandlersEvent event)
     {
-        var registrar = event.registrar("10");
+        var registrar = event.registrar("11");
+        registrar.playToClient(StatisticStatePayload.TYPE, StatisticStatePayload.STREAM_CODEC,
+            (payload, context) -> statisticReceiver.accept(payload));
+        registrar.playToServer(StatisticRequestPayload.TYPE, StatisticRequestPayload.STREAM_CODEC, (payload, context) ->
+        {
+            if (context.player() instanceof ServerPlayer player)
+            {
+                cn.dawnstring.circe.quest.QuestStatisticService.handle(player, payload);
+            }
+        });
         registrar.playToClient(TeamStatePayload.TYPE, TeamStatePayload.STREAM_CODEC,
             (payload, context) -> teamReceiver.accept(payload));
         registrar.playToServer(TeamActionPayload.TYPE, TeamActionPayload.STREAM_CODEC, (payload, context) ->

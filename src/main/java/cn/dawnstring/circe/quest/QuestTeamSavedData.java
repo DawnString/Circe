@@ -16,6 +16,7 @@ public final class QuestTeamSavedData extends SavedData
 {
     private final Map<UUID, Team> teams = new LinkedHashMap<>();
     private final Map<UUID, UUID> memberships = new LinkedHashMap<>();
+    private MinecraftServer server;
 
     public static final class Team
     {
@@ -60,8 +61,10 @@ public final class QuestTeamSavedData extends SavedData
 
     public static QuestTeamSavedData get(MinecraftServer server)
     {
-        return server.overworld().getDataStorage().computeIfAbsent(
+        QuestTeamSavedData saved = server.overworld().getDataStorage().computeIfAbsent(
             new Factory<>(QuestTeamSavedData::new, QuestTeamSavedData::load), "circe_teams");
+        saved.server = server;
+        return saved;
     }
 
     public Team team(UUID member)
@@ -72,6 +75,11 @@ public final class QuestTeamSavedData extends SavedData
     public Team byId(UUID id)
     {
         return teams.get(id);
+    }
+
+    public java.util.List<Team> all()
+    {
+        return java.util.List.copyOf(teams.values());
     }
 
     public java.util.List<Team> invitations(UUID playerId)
@@ -142,9 +150,11 @@ public final class QuestTeamSavedData extends SavedData
         {
             throw new IllegalArgumentException("circe.team.error.owner_leave");
         }
+        flushStatistics();
         team.members.remove(member);
         memberships.remove(member);
         setDirty();
+        flushStatistics();
     }
 
     public void transfer(Team team, UUID member)
@@ -159,16 +169,28 @@ public final class QuestTeamSavedData extends SavedData
 
     public void disband(Team team)
     {
+        flushStatistics();
         team.members.keySet().forEach(memberships::remove);
         teams.remove(team.id);
         setDirty();
+        flushStatistics();
     }
 
     private void addMember(Team team, UUID playerId, String playerName)
     {
+        flushStatistics();
         team.members.put(playerId, playerName);
         memberships.put(playerId, team.id);
         setDirty();
+        flushStatistics();
+    }
+
+    private void flushStatistics()
+    {
+        if (server != null)
+        {
+            QuestStatisticSavedData.get(server).refresh(server, true);
+        }
     }
 
     private static String validName(String name)

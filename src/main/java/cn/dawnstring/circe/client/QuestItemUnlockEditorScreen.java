@@ -137,11 +137,11 @@ public final class QuestItemUnlockEditorScreen extends QuestEditingScreen
                 })));
         button(left, frameTop + 178, width, QuestTranslations.text("circe.unlock.tasks", tasks.size()), () ->
             minecraft.setScreen(new QuestUnlockSelectionScreen(this, "circe.unlock.select_tasks",
-                ClientQuestState.definitions().stream().map(task -> new QuestDropdown.Option(task.id().toString(), task.title())).toList(),
+                ClientQuestState.editableDefinitions().stream().filter(task -> !task.isCommissionTemplate()).map(task -> new QuestDropdown.Option(task.id().toString(), task.title())).toList(),
                 tasks, selected -> tasks = selected)));
         button(left, frameTop + 208, width, QuestTranslations.text("circe.unlock.chapters", chapters.size()), () ->
             minecraft.setScreen(new QuestUnlockSelectionScreen(this, "circe.unlock.select_chapters",
-                ClientQuestState.chapters().stream().map(chapter -> new QuestDropdown.Option(chapter.id(), chapter.title())).toList(),
+                ClientQuestState.editableChapters().stream().map(chapter -> new QuestDropdown.Option(chapter.id(), chapter.title())).toList(),
                 chapters, selected -> chapters = selected)));
         int half = (width - 8) / 2;
         label(QuestTranslations.text("circe.unlock.name"), left, frameTop + 245);

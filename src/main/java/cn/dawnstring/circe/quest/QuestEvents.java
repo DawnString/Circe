@@ -88,6 +88,10 @@ public class QuestEvents
     @SubscribeEvent
     public void serverTick(ServerTickEvent.Post event)
     {
+        if (event.getServer().getTickCount() % 10 == 0)
+        {
+            QuestStatisticSavedData.get(event.getServer()).refresh(event.getServer(), false);
+        }
         if (++externalCheckTicks < 20)
         {
             return;
@@ -136,7 +140,12 @@ public class QuestEvents
     @SubscribeEvent
     public void playerLogout(PlayerEvent.PlayerLoggedOutEvent event)
     {
+        if (event.getEntity() instanceof ServerPlayer player)
+        {
+            QuestStatisticSavedData.get(player.server).refresh(player.server, true);
+        }
         QuestService.forget(event.getEntity().getUUID());
+        QuestStatisticService.forget(event.getEntity().getUUID());
     }
 
     @SubscribeEvent
@@ -153,5 +162,6 @@ public class QuestEvents
     {
         externalCheckTicks = 0;
         QuestService.clearSession();
+        QuestStatisticService.clear();
     }
 }

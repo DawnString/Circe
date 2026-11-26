@@ -19,5 +19,6 @@ public class Circe
     {
         modEventBus.addListener(QuestNetwork::register);
         NeoForge.EVENT_BUS.register(new QuestEvents());
+        NeoForge.EVENT_BUS.addListener(cn.dawnstring.circe.quest.QuestCommands::register);
     }
 }

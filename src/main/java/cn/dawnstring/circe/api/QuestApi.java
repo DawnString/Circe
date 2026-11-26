@@ -31,13 +31,13 @@ public final class QuestApi
     public static Optional<QuestState> state(ServerPlayer player, ResourceLocation questId)
     {
         requireServerThread(player.server);
-        return definition(player.server, questId).map(definition -> snapshot(player, definition));
+        return Optional.ofNullable(QuestService.definitionFor(player, questId)).map(definition -> snapshot(player, definition));
     }
 
     public static List<QuestState> states(ServerPlayer player)
     {
         requireServerThread(player.server);
-        return definitions(player.server).stream().map(definition -> snapshot(player, definition)).toList();
+        return QuestService.definitionsFor(player).stream().map(definition -> snapshot(player, definition)).toList();
     }
 
     public static boolean isChapterCompleted(ServerPlayer player, String chapterId)
@@ -71,7 +71,7 @@ public final class QuestApi
     {
         requireServerThread(player.server);
         ResourceLocation tracked = QuestSavedData.get(player.server).tracked(player.getUUID());
-        return tracked != null && QuestService.CATALOG.get(tracked) != null ? Optional.of(tracked) : Optional.empty();
+        return tracked != null && QuestService.definitionFor(player, tracked) != null ? Optional.of(tracked) : Optional.empty();
     }
 
     public static QuestState snapshot(ServerPlayer player, QuestDefinition definition)
